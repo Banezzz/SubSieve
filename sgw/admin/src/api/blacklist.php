@@ -8,7 +8,7 @@ $method = $_SERVER['REQUEST_METHOD'];
 // ?cloud_cidrs=1 仅返回云服务商CIDR列表（供前端云IP检测使用）
 if ($method === 'GET') {
     if (!empty($_GET['cloud_cidrs'])) {
-        json_out(['ok' => true, 'cidrs' => read_cloud_cidrs()]);
+        json_out(['ok' => true, 'cidrs' => read_cloud_cidrs(), 'cf_cidrs' => read_cf_cidrs()]);
     }
     $idc = empty($_GET['no_idc']) ? read_idc_summary() : [];
     json_out(['ok' => true, 'entries' => read_blacklist(), 'idc_summary' => $idc]);
@@ -149,6 +149,20 @@ function read_cloud_cidrs(): array {
         $line = trim($line);
         if (preg_match('/^(\d[\d\.\/]+) 1;$/', $line, $m)) {
             $cidrs[] = $m[1];
+        }
+    }
+    return $cidrs;
+}
+
+// ── 读取 cf_ranges.txt 返回 Cloudflare CIDR 列表（供前端 CF/WARP IP 检测）──
+
+function read_cf_cidrs(): array {
+    if (!file_exists(CF_RANGES_FILE)) return [];
+    $cidrs = [];
+    foreach (file(CF_RANGES_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+        $line = trim($line);
+        if ($line !== '' && preg_match('/^[0-9a-fA-F:.\/]+$/', $line)) {
+            $cidrs[] = $line;
         }
     }
     return $cidrs;

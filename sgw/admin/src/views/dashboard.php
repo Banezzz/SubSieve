@@ -210,6 +210,7 @@ tr:hover td{background:rgba(99,102,241,.04)}
 /* 白名单标签按钮 */
 .wl-badge-btn{background:rgba(34,197,94,.15);color:#22c55e;border:1px solid rgba(34,197,94,.3);padding:2px 7px;border-radius:5px;cursor:pointer;font-size:10px;transition:all .15s;flex-shrink:0}
 .wl-badge-btn:hover{background:rgba(34,197,94,.3)}
+.cf-badge{background:rgba(129,140,248,.15);color:#818cf8;border:1px solid rgba(129,140,248,.3);padding:2px 6px;border-radius:5px;font-size:10px;font-weight:500;cursor:default;flex-shrink:0;white-space:nowrap}
 /* 请求/UA 单元格（带复制按钮） */
 .req-cell-wrap{display:flex;align-items:center;gap:4px;max-width:260px}
 .ua-cell-wrap{display:flex;align-items:center;gap:4px;max-width:220px}
@@ -603,6 +604,7 @@ let logPage = 1;         // 当前页（分页模式）
 let blacklistIpSet = new Set();
 let whitelistIpSet = new Set();
 let cloudCidrs = [];     // 云服务商CIDR列表，用于检测云IP
+let cfCidrs = [];        // Cloudflare CIDR 列表（WARP/边缘 IP 检测）
 let allStatsData = null; // 完整统计数据缓存
 let statsLimits = {ips: 10, tokens: 10, uas: 10, suspTokens: 10, suspIps: 10};
 let statsPages  = {ips:  1, tokens:  1, uas:  1, suspTokens:  1, suspIps:  1};
@@ -855,6 +857,44 @@ function isCloudIp(ip) {
   return cloudCidrs.some(cidr => ipInCidr(ipInt, cidr));
 }
 
+// ── IPv6 CIDR 匹配（BigInt）── Cloudflare WARP 出口常为 IPv6 ──────
+function expandIPv6(ip) {
+  const halves = ip.split('::');
+  const left = halves[0] ? halves[0].split(':').filter(Boolean) : [];
+  const right = halves.length > 1 && halves[1] ? halves[1].split(':').filter(Boolean) : [];
+  const missing = 8 - left.length - right.length;
+  if (missing < 0) return null;
+  const groups = [...left, ...Array(missing).fill('0'), ...right];
+  if (groups.length !== 8) return null;
+  const nums = groups.map(g => parseInt(g, 16));
+  return nums.some(isNaN) ? null : nums;
+}
+
+function ipv6InCidr(ip, cidr) {
+  const slash = cidr.indexOf('/');
+  const base = slash >= 0 ? cidr.slice(0, slash) : cidr;
+  const bits = slash >= 0 ? parseInt(cidr.slice(slash + 1)) : 128;
+  const ipG = expandIPv6(ip), baseG = expandIPv6(base);
+  if (!ipG || !baseG) return false;
+  let ipN = 0n, baseN = 0n;
+  for (const g of ipG)   ipN = (ipN << 16n) + BigInt(g);
+  for (const g of baseG) baseN = (baseN << 16n) + BigInt(g);
+  if (bits === 0) return true;
+  const mask = bits >= 128
+    ? 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFn
+    : ((1n << BigInt(bits)) - 1n) << BigInt(128 - bits);
+  return (ipN & mask) === (baseN & mask);
+}
+
+function isCfIp(ip) {
+  if (!cfCidrs.length) return false;
+  for (const cidr of cfCidrs) {
+    if (cidr.includes(':')) { if (ipv6InCidr(ip, cidr)) return true; }
+    else { const n = ipToInt(ip); if (n !== null && ipInCidr(n, cidr)) return true; }
+  }
+  return false;
+}
+
 // ── 日志 ──────────────────────────────────────────────────────
 async function loadLogs() {
   document.getElementById('log-tbody').innerHTML = '<tr><td colspan="7" class="loading">加载中…</td></tr>';
@@ -867,6 +907,7 @@ async function loadLogs() {
   blacklistIpSet = new Set((blData.entries || []).map(e => e.ip));
   whitelistIpSet = new Set((wlData.entries || []).map(e => e.ip));
   cloudCidrs = cloudData.cidrs || [];
+  cfCidrs = cloudData.cf_cidrs || [];
   wlCommentMap = {}; (wlData.entries || []).forEach(e => wlCommentMap[e.ip] = e.comment || '');
   blCommentMap = {}; (blData.entries || []).forEach(e => blCommentMap[e.ip] = e.comment || '');
   if (!logsData.ok) {
@@ -1024,6 +1065,7 @@ function renderLogRows(rows) {
     const isBlacklisted = blacklistIpSet.has(l.ip);
     const isWhitelisted = !isBlacklisted && whitelistIpSet.has(l.ip);
     const isCloud = !isBlacklisted && !isWhitelisted && isCloudIp(l.ip);
+    const isCf = isCfIp(l.ip);
     const ipBtn = isBlacklisted
       ? `<button class="bl-badge-btn" onclick="quickWhitelist(${jsArg(l.ip)})">黑名单</button>`
       : isWhitelisted
@@ -1043,7 +1085,7 @@ function renderLogRows(rows) {
     return `
     <tr>
       <td style="white-space:nowrap;color:#64748b;font-size:11px">${esc(l.time)}</td>
-      <td class="ip-cell"><div style="display:inline-flex;align-items:center;gap:4px;flex-wrap:nowrap"><span>${esc(l.ip)}</span><button class="copy-btn" data-val="${esc(l.ip)}" onclick="copyText(this.dataset.val)">复制</button><span style="display:inline-block;width:2px"></span>${ipBtn}</div></td>
+      <td class="ip-cell"><div style="display:inline-flex;align-items:center;gap:4px;flex-wrap:nowrap"><span>${esc(l.ip)}</span>${isCf ? '<span class="cf-badge" title="Cloudflare WARP/边缘 IP — 真实客户端 IP 已被 Cloudflare 替换，不可追踪">CF/WARP</span>' : ''}<button class="copy-btn" data-val="${esc(l.ip)}" onclick="copyText(this.dataset.val)">复制</button><span style="display:inline-block;width:2px"></span>${ipBtn}</div></td>
       ${commentCell}
       <td>${statusBadge(l.status)}</td>
       <td style="min-width:100px;max-width:200px">${tokenHtml}</td>
@@ -1187,7 +1229,7 @@ function renderStats() {
     <div class="top-row">
       <span class="top-rank">${ipsStart+i+1}</span>
       <span class="top-val">
-        ${esc(r.ip)}
+        ${esc(r.ip)}${isCfIp(r.ip) ? '<span class="cf-badge" style="margin-left:4px" title="Cloudflare WARP/边缘 IP">CF/WARP</span>' : ''}
         ${ipBtn}
       </span>
       <span class="top-count">${r.total}次</span>
@@ -1264,7 +1306,7 @@ function renderStats() {
       : `<button class="add-btn-sm" onclick="quickBlacklist(${jsArg(r.ip)})">封</button>`;
     return `
     <div class="top-row">
-      <span class="top-val">${esc(r.ip)}
+      <span class="top-val">${esc(r.ip)}${isCfIp(r.ip) ? '<span class="cf-badge" style="margin-left:4px" title="Cloudflare WARP/边缘 IP">CF/WARP</span>' : ''}
         ${suspBtn}
         <button class="add-btn-sm" style="background:rgba(34,197,94,.2);color:#22c55e;border-color:rgba(34,197,94,.4);margin-left:4px" onclick="quickWhitelistIp(${jsArg(r.ip)})">白</button>
       </span>

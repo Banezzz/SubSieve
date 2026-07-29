@@ -54,6 +54,12 @@ done
 AWS_TMP="$TEMP_DIR/aws.json"
 curl -sfL --max-time 20 "$AWS_URL" -o "$AWS_TMP" &
 PIDS["aws"]=$!
+CF_V4_TMP="$TEMP_DIR/cf_v4.txt"
+CF_V6_TMP="$TEMP_DIR/cf_v6.txt"
+curl -sfL --max-time 15 "https://www.cloudflare.com/ips-v4" -o "$CF_V4_TMP" &
+PIDS["cf_v4"]=$!
+curl -sfL --max-time 15 "https://www.cloudflare.com/ips-v6" -o "$CF_V6_TMP" &
+PIDS["cf_v6"]=$!
 
 # 等待所有后台任务完成（各自超时独立计时）
 declare -A RESULTS=()
@@ -142,6 +148,53 @@ map $http_user_agent $bad_subscribe_ua {
     "~^okhttp/3\.(12|13|14)\." 1;
 }
 EOF
+
+# ── Cloudflare WARP/边缘 IP 识别 + 独立限流 ──────────────────────────────────
+# CF-Connecting-IP 落在 Cloudflare 自身网段 → 客户端使用了 WARP/CF 代理，
+# 真实 IP 已被替换。不封禁，但施加独立限流并标记。
+CF_RANGES_FILE="/etc/nginx/subscribe/cf_ranges.txt"
+CF_TOTAL=0
+CF_ALL=""
+
+for CF_KEY in "cf_v4" "cf_v6"; do
+    if [[ "${RESULTS[$CF_KEY]:-fail}" == "ok" ]] && [[ -s "$TEMP_DIR/${CF_KEY}.txt" ]]; then
+        while IFS= read -r cidr || [[ -n "$cidr" ]]; do
+            cidr="${cidr%$'\r'}"
+            [[ -z "$cidr" ]] && continue
+            [[ "$cidr" =~ ^[0-9a-fA-F:.]+(/[0-9]+)?$ ]] || continue
+            CF_ALL+="${cidr}"$'\n'
+            CF_TOTAL=$((CF_TOTAL + 1))
+        done < "$TEMP_DIR/${CF_KEY}.txt"
+        log "  Cloudflare ${CF_KEY}: $(grep -c . "$TEMP_DIR/${CF_KEY}.txt" || echo 0) 条"
+    else
+        log "  [警告] Cloudflare ${CF_KEY} 拉取失败"
+    fi
+done
+
+# 保存纯 CIDR 列表供 admin 面板读取
+printf '%s' "$CF_ALL" > "$CF_RANGES_FILE"
+chmod 666 "$CF_RANGES_FILE"
+
+{
+    echo ""
+    echo "# ── Cloudflare WARP/边缘 IP 识别（不封禁，独立限流）──"
+    echo "geo \$is_cf_ip {"
+    echo "    default 0;"
+    while IFS= read -r cidr; do
+        [[ -z "$cidr" ]] && continue
+        echo "    ${cidr} 1;"
+    done <<< "$CF_ALL"
+    echo "}"
+    echo ""
+    echo "# CF IP 独立限流：空 key = 非CF IP 不计入此 zone"
+    echo "map \$is_cf_ip \$cf_limit_key {"
+    echo "    default \"\";"
+    echo "    1 \$binary_remote_addr;"
+    echo "}"
+    echo "limit_req_zone \$cf_limit_key zone=cf_warp_limit:10m rate=10r/m;"
+} >> "$OUTPUT_TMP"
+
+log "  Cloudflare 共 $CF_TOTAL 条CIDR"
 
 log "共 $TOTAL 条CIDR（不含AWS）"
 

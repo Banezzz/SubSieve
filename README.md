@@ -147,7 +147,7 @@ docker exec subscribe-gateway tail -n 10 /var/log/subscribe/access.log   # 第�
 
 | 选项卡 | 功能 |
 |--------|------|
-| 日志 | 今日/全部切换，按 IP / 状态码 / Token 过滤，Token 全文 + 复制，一键封禁 IP，清理 7 日前旧日志 |
+| 日志 | 今日/全部切换，按 IP / 状态码 / Token 过滤，Token 全文 + 复制，一键封禁 IP，CF/WARP IP 紫色标记，清理 7 日前旧日志 |
 | 分析 | Top10 IP、Top10 Token（复制）、可疑 UA（一键封禁） |
 | 封禁UA | 增删自定义封禁 UA 关键词，立即生效 |
 | 白名单 | 增删、导入白名单 IP，立即生效；白名单跳过所有拦截 |
@@ -167,8 +167,8 @@ docker exec subscribe-gateway tail -n 10 /var/log/subscribe/access.log   # 第�
 4. **自定义封禁 UA**：后台添加的 UA 关键词，返回 403
 5. **Token 黑名单**：命中返回 403
 6. **速率限制**：每分钟 20 次，burst 5，超出 429
-7. **白名单**：白名单 IP 跳过上述所有拦截
-
+7. **CF/WARP 限流**：`CF-Connecting-IP` 落在 Cloudflare 自身网段（WARP 出口 IP）时，额外施加 10r/m 独立限流（burst 3），**不封禁**；日志 / 分析页标记紫色 `CF/WARP` 标签。IP 段从 `cloudflare.com/ips-v4`（+`ips-v6`）动态拉取，随云厂商 IP 库每周更新。
+8. **白名单**：白名单 IP 跳过上述所有拦截
 云厂商 IP 库每周自动更新。
 
 > 反代到上游前会清空客户端的 `CF-Connecting-IP` 头：当机场后端自身也套 Cloudflare 时，透传该头会触发上游 `error 1000` 导致订阅失败。网关本地仍用它做 real_ip，仅不转发给上游。
@@ -202,6 +202,9 @@ docker compose up -d --build         # 改配置后重建
 ---
 
 ## 更新日志
+- **2026-07-29**
+  - feat：新增 **Cloudflare WARP/边缘 IP 识别**——动态拉取 Cloudflare 官方 IP 段（v4 + v6），独立识别 WARP 出口 IP，施加 10r/m 独立限流（burst 3，不封禁）；日志/分析页标记紫色 `CF/WARP` 标签；前端新增 BigInt IPv6 CIDR 匹配。
+  - fix：`update_cloud_geo.sh` 拉取 Cloudflare IP 段时丢失无换行结尾的最后一行（bash `while read` 经典 bug）。
 
 - **2026-07-17（本 fork）**
   - 新增 **反向代理 / Cloudflare Tunnel** 部署模式：源站明文 HTTP、端口只绑 `127.0.0.1`、TLS 由边缘终结。
