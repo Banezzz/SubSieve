@@ -277,7 +277,7 @@ tr:hover td{background:rgba(99,102,241,.04)}
         <div class="log-mode-btns">
           <button class="mode-btn active" id="btn-today" onclick="setLogMode('today')">仅显示今日日志</button>
           <button class="mode-btn" id="btn-all" onclick="setLogMode('all')">显示全部日志</button>
-          <button class="mode-btn danger" onclick="deleteLogs()">删除7日前的日志</button>
+          <button class="mode-btn danger" onclick="deleteLogs()">删除90日前的日志</button>
           <button class="mode-btn danger" onclick="deleteAllLogs()">删除当前所有日志</button>
           <button class="mode-btn import-btn" onclick="document.getElementById('log-import-file').click()">导入日志</button>
           <button class="mode-btn import-btn" onclick="exportLogs()">导出日志</button>
@@ -1097,7 +1097,7 @@ function renderLogRows(rows) {
 }
 
 async function deleteLogs() {
-  if (!confirm('确定要删除7天前的所有日志行吗？\n此操作不可撤销。')) return;
+  if (!confirm('确定要删除90天前的所有日志行吗？\n此操作不可撤销。')) return;
   const d = await apiFetch('/api/logs.php', {
     method: 'DELETE',
     headers: {'X-Requested-With':'XMLHttpRequest'},

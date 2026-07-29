@@ -127,7 +127,7 @@ if ($method === 'DELETE') {
         json_out(['ok' => true, 'deleted' => 0, 'kept' => 0]);
     }
 
-    $cutoff = strtotime('-7 days');
+    $cutoff = strtotime('-90 days');
     $lines  = file(LOG_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     $kept = []; $deletedCount = 0;
 
