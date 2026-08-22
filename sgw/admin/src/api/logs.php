@@ -182,10 +182,7 @@ function parse_line(string $line): ?array {
 
     [, $ip, $time, $request, $status, $bytes, $ua] = $m;
 
-    $token = '';
-    if (preg_match('/[?&]token=([^&\s"]+)/i', $request, $tm)) {
-        $token = $tm[1];
-    }
+    $token = extract_request_token($request);
 
     $timeShort = preg_replace('/ \+\d+$/', '', $time);
     if (preg_match('/^(\d{2})\/(\w{3})\/(\d{4}):(\d{2}:\d{2}:\d{2})$/', $timeShort, $dm)) {
