@@ -23,6 +23,9 @@ services:
     volumes:
       - gw_config:/etc/nginx/subscribe
       - gw_logs:/var/log/subscribe
+    networks:
+      - default
+      - xboard_net
 
   admin:
     build: ./admin
@@ -43,3 +46,8 @@ services:
 volumes:
   gw_config:
   gw_logs:
+
+networks:
+  xboard_net:
+    external: true
+    name: xboard_default
