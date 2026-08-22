@@ -49,7 +49,7 @@ if (!empty($_preSg['upstream_url'])) {
 $_publicBase = rtrim((string) GATEWAY_PUBLIC_URL, '/');
 $_subPathDisplay = $_preSg['subscribe_path'] ?? '';
 if ($_subPathDisplay === '') $_subPathDisplay = '/subscription';
-$_exampleSubUrl = $_publicBase !== '' ? ($_publicBase . $_subPathDisplay . '?token=你的TOKEN') : '';
+$_exampleSubUrl = $_publicBase !== '' ? ($_publicBase . $_subPathDisplay . '/你的TOKEN') : '';
 // 反代后订阅链接展示卡（仅系统设置页；输入 token 或原始订阅链接，自动生成完整链接）
 if ($_publicBase !== '') {
     $_bpH = htmlspecialchars($_publicBase . $_subPathDisplay, ENT_QUOTES);
@@ -61,7 +61,7 @@ if ($_publicBase !== '') {
         . '<button class="copy-btn sublink-copy" data-val="" onclick="copyText(this.dataset.val)" style="flex-shrink:0">复制链接</button>'
         . '<button class="copy-btn sublink-qr-btn" type="button" style="flex-shrink:0">二维码</button>'
       . '</div>'
-      . '<code class="sublink-out" style="margin-top:8px;display:block;font-size:12px;word-break:break-all;background:var(--bg);padding:10px;border-radius:6px;border:1px solid var(--border2);min-height:20px;color:var(--text3);user-select:all">' . $_bpH . '?token=</code>'
+      . '<code class="sublink-out" style="margin-top:8px;display:block;font-size:12px;word-break:break-all;background:var(--bg);padding:10px;border-radius:6px;border:1px solid var(--border2);min-height:20px;color:var(--text3);user-select:all">' . $_bpH . '/</code>'
       . '<div class="sublink-qr-wrap" style="display:none;margin-top:10px;text-align:center">'
       . '<canvas class="sublink-qr-canvas" style="border-radius:6px"></canvas>'
       . '<div style="font-size:11px;color:var(--text3);margin-top:6px">扫码即可导入订阅</div>'
@@ -768,10 +768,19 @@ document.querySelectorAll('.sublink-card').forEach(function(card){
     if(!raw) return '';
     var m = raw.match(/[?&]token=([^&#]+)/);
     if(m) return decodeURIComponent(m[1]);
-    if(/:\/\//.test(raw)) return '';
+    if(/:\/\//.test(raw)){
+      try {
+        var p = new URL(raw).pathname.replace(/\/+$/,'');
+        var i = p.lastIndexOf('/');
+        return i >= 0 ? decodeURIComponent(p.slice(i+1)) : '';
+      } catch(e){ return ''; }
+    }
     return raw;
   }
-  function curUrl(){ return base + '?token=' + extractToken(inp.value); }
+  function curUrl(){
+    var tok = extractToken(inp.value);
+    return tok ? base.replace(/\/$/,'') + '/' + tok : base.replace(/\/$/,'') + '/';
+  }
   function renderQr(){
     if(!qCv || !extractToken(inp.value)) return;
     if(window.QRious){
@@ -926,7 +935,8 @@ function renderLogs() {
   const subOnly = document.querySelector('input[name="sub-filter"][value="subscribe"]').checked;
 
   let rows = allLogs.filter(l => {
-    if (subOnly && !l.request.includes('/api/v1/client/subscribe')) return false;
+    const subPath = <?= json_encode($_subPathDisplay, JSON_UNESCAPED_SLASHES) ?>;
+    if (subOnly && !l.token && !l.request.includes('/api/v1/client/subscribe') && !(subPath && l.request.includes(subPath))) return false;
     if (fIp     && !l.ip.toLowerCase().includes(fIp)) return false;
     if (fStatus && String(l.status) !== fStatus) return false;
     if (fToken  && !l.token.toLowerCase().includes(fToken)) return false;
