@@ -56,6 +56,54 @@ function json_err(string $msg, int $code = 400): void {
 }
 
 /**
+ * Current subscribe path prefix (no trailing slash), from settings or protect.conf.
+ * Xboard puts the user token in the path: {prefix}/{token}
+ */
+function subscribe_path_prefix(): string {
+    static $path = null;
+    if ($path !== null) {
+        return $path;
+    }
+    $path = '';
+    if (file_exists(SETTINGS_JSON)) {
+        $s = json_decode((string)file_get_contents(SETTINGS_JSON), true);
+        if (is_array($s) && !empty($s['subscribe_path'])) {
+            $path = rtrim((string)$s['subscribe_path'], '/');
+        }
+    }
+    if ($path === '' && file_exists(PROTECT_CONF)) {
+        $pc = (string)file_get_contents(PROTECT_CONF);
+        if (preg_match('/^location\s+\^~\s+(\S+)/m', $pc, $m)) {
+            $path = rtrim($m[1], '/');
+        }
+    }
+    return $path;
+}
+
+/**
+ * Extract a subscribe token from an nginx request line.
+ * Supports ?token= / &token= and Xboard path style {subscribe_path}/{token}.
+ */
+function extract_request_token(string $request): string {
+    if (preg_match('/[?&]token=([^&\s"]+)/i', $request, $tm)) {
+        return rawurldecode($tm[1]);
+    }
+    $uri = $request;
+    if (preg_match('#^(?:GET|POST|HEAD|PUT|DELETE|OPTIONS)\s+(\S+)#i', $request, $m)) {
+        $uri = $m[1];
+    }
+    $qpos = strpos($uri, '?');
+    $path = $qpos === false ? $uri : substr($uri, 0, $qpos);
+    $prefix = subscribe_path_prefix();
+    if ($prefix !== '' && str_starts_with($path, $prefix . '/')) {
+        $rest = substr($path, strlen($prefix) + 1);
+        $tok = explode('/', $rest, 2)[0];
+        return rawurldecode($tok);
+    }
+    return '';
+}
+
+/**
  * 触发 gateway nginx reload
  * 向共享 volume 写入信号文件，gateway 的 watcher 检测后执行 nginx -s reload
  * 无需挂载 Docker socket，避免宿主机 root 权限暴露
