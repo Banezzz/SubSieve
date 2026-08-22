@@ -24,8 +24,8 @@ if ($method === 'GET') {
                 if (!preg_match('/^(\S+) \[[^\]]+\] "([^"]*)" (\d+)/', $line, $m)) continue;
                 [, $ip, $request, $status] = $m;
                 if ((int)$status !== 200) continue;
-                if (!preg_match('/[?&]token=([^&\s]+)/i', $request, $tm)) continue;
-                $tok = $tm[1];
+                $tok = extract_request_token($request);
+                if ($tok === '') continue;
                 if (!isset($blacklistedSet[$tok])) continue;
                 $tokenIpCount[$tok][$ip] = ($tokenIpCount[$tok][$ip] ?? 0) + 1;
             }
