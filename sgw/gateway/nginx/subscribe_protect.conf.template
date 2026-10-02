@@ -20,6 +20,13 @@ location ^~ ${SUBSCRIBE_PATH} {
     # 使用变量让 nginx 在运行时通过 http 块的 resolver 动态解析 DNS
     # 避免上游 IP 变动后 nginx 仍使用启动时的缓存结果导致连接失败
     set $upstream_backend   ${V2B_BACKEND};
+    # Loon (loon://import?sub=...) appends "&name=<title>" to the URL it
+    # downloads even when the URL has no query string, which glues the
+    # suffix onto the path token and breaks token lookup upstream. Strip
+    # it from the token segment. Kept after the set line because
+    # "rewrite ... break" stops every later rewrite-module directive.
+    rewrite "^(${SUBSCRIBE_PATH}/[0-9a-f]{32})&.*$" $1 break;
+
     proxy_pass              $upstream_backend;
     proxy_set_header    Host              ${V2B_HOST};
     proxy_set_header    X-Real-IP         $remote_addr;
