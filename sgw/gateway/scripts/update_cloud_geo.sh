@@ -89,10 +89,10 @@ for NAME in "阿里云" "腾讯云" "字节跳动" "华为云" "Google Cloud"; d
     TMPFILE="$TEMP_DIR/${SAFE_NAME}.txt"
     KEY="isp_${SAFE_NAME}"
     if [[ "${RESULTS[$KEY]:-fail}" == "ok" ]] && [[ -s "$TMPFILE" ]]; then
-        COUNT=$(grep -cE '^[0-9]' "$TMPFILE" || true)
+        COUNT=$(grep -cE '^[0-9a-fA-F:.]+/[0-9]+$' "$TMPFILE" || true)
         TOTAL=$((TOTAL + COUNT))
         echo "    # === $NAME ===" >> "$OUTPUT_TMP"
-        grep -E '^[0-9]{1,3}\.' "$TMPFILE" | while read -r cidr; do
+        grep -E '^[0-9a-fA-F:.]+/[0-9]+$' "$TMPFILE" | while read -r cidr; do
             echo "    $cidr 1;" >> "$OUTPUT_TMP"
         done || true
         echo "" >> "$OUTPUT_TMP"
@@ -106,10 +106,10 @@ for NAME in "UCloud" "Azure" "DigitalOcean" "Vultr"; do
     TMPFILE="$TEMP_DIR/${NAME}.json"
     KEY="asn_${NAME}"
     if [[ "${RESULTS[$KEY]:-fail}" == "ok" ]] && [[ -s "$TMPFILE" ]]; then
-        COUNT=$(grep -o '"prefix":"[0-9][^"]*"' "$TMPFILE" | sed 's/"prefix":"//;s/"//' | wc -l || echo 0)
+        COUNT=$(grep -oE '"prefix":"[0-9a-fA-F:.]+/[0-9]+"' "$TMPFILE" | sed 's/"prefix":"//;s/"//' | wc -l || echo 0)
         TOTAL=$((TOTAL + COUNT))
         echo "    # === $NAME ===" >> "$OUTPUT_TMP"
-        grep -o '"prefix":"[0-9][^"]*"' "$TMPFILE" | sed 's/"prefix":"//;s/"//' | while read -r cidr; do
+        grep -oE '"prefix":"[0-9a-fA-F:.]+/[0-9]+"' "$TMPFILE" | sed 's/"prefix":"//;s/"//' | while read -r cidr; do
             echo "    $cidr 1;" >> "$OUTPUT_TMP"
         done || true
         echo "" >> "$OUTPUT_TMP"
@@ -121,10 +121,10 @@ done
 
 if [[ "${RESULTS[aws]:-fail}" == "ok" ]] && [[ -s "$AWS_TMP" ]]; then
     echo "    # === AWS ===" >> "$OUTPUT_TMP"
-    grep -oE '"ip_prefix":[[:space:]]*"[^"]*"' "$AWS_TMP" | sed -E 's/"ip_prefix":[[:space:]]*"//;s/"//' | sort -u | while read -r cidr; do
+    grep -oE '"(ip|ipv6)_prefix":[[:space:]]*"[^"]*"' "$AWS_TMP" | sed -E 's/"(ip|ipv6)_prefix":[[:space:]]*"//;s/"//' | sort -u | while read -r cidr; do
         echo "    $cidr 1;" >> "$OUTPUT_TMP"
     done || true
-    log "  AWS: $(grep -o '"ip_prefix"' "$AWS_TMP" | wc -l || echo 0) 条"
+    log "  AWS: $(grep -oE '"(ip|ipv6)_prefix"' "$AWS_TMP" | wc -l || echo 0) 条"
     echo "" >> "$OUTPUT_TMP"
 else
     log "  [警告] AWS 拉取失败"

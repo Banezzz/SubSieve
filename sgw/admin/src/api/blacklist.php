@@ -27,8 +27,8 @@ if ($method === 'POST') {
         foreach ($body['import_ips'] as $rawIp) {
             $ip = trim($rawIp);
             if (!$ip) continue;
-            // 支持 IP 和 CIDR
-            if (!preg_match('/^\d{1,3}(\.\d{1,3}){3}(\/\d+)?$/', $ip)) { $invalid++; continue; }
+            // 支持 IPv4 / IPv6 与合法 CIDR
+            if (!is_valid_ip_or_cidr($ip)) { $invalid++; continue; }
             if (isset($existingSet[$ip])) { $skipped++; continue; }
             $entries[] = ['ip' => $ip, 'comment' => '从文件导入', 'added_at' => date('Y-m-d H:i')];
             $existingSet[$ip] = true;
@@ -47,8 +47,8 @@ if ($method === 'POST') {
     $ip      = trim($body['ip'] ?? '');
     $comment = safe_comment($body['comment'] ?? '');
 
-    if (!$ip || !preg_match('/^\d{1,3}(\.\d{1,3}){3}(\/\d+)?$/', $ip)) {
-        json_err('IP 格式不合法（仅支持 IPv4）');
+    if (!is_valid_ip_or_cidr($ip)) {
+        json_err('IP 或 CIDR 格式不合法（支持 IPv4 / IPv6）');
     }
 
     $entries = read_blacklist();
@@ -129,7 +129,7 @@ function write_blacklist(array $entries): bool {
     foreach ($entries as $e) {
         $ip = trim((string)($e['ip'] ?? ''));
         // 防御性校验 IP/CIDR，避免被篡改的 JSON 通过 IP 字段注入 nginx 指令
-        if (!preg_match('/^\d{1,3}(\.\d{1,3}){3}(\/\d+)?$/', $ip)) continue;
+        if (!is_valid_ip_or_cidr($ip)) continue;
         $at      = safe_comment($e['added_at'] ?? '');
         $cmtText = safe_comment($e['comment'] ?? '');
         $cmt = $cmtText !== '' ? " # {$cmtText} ({$at})" : " # {$at}";
@@ -145,9 +145,12 @@ function write_blacklist(array $entries): bool {
 function read_cloud_cidrs(): array {
     if (!file_exists(CLOUD_GEO_CONF)) return [];
     $cidrs = [];
+    $inCloudGeo = false;
     foreach (file(CLOUD_GEO_CONF, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
         $line = trim($line);
-        if (preg_match('/^(\d[\d\.\/]+) 1;$/', $line, $m)) {
+        if ($line === 'geo $is_cloud_ip {') { $inCloudGeo = true; continue; }
+        if ($inCloudGeo && $line === '}') { break; }
+        if ($inCloudGeo && preg_match('/^([0-9a-fA-F:.\/]+) 1;$/', $line, $m)) {
             $cidrs[] = $m[1];
         }
     }
@@ -185,7 +188,7 @@ function read_idc_summary(): array {
             }
             $current = $m[1];
             $count   = 0;
-        } elseif ($current !== null && preg_match('/^\d[\d\.\/]+ 1;$/', $line)) {
+        } elseif ($current !== null && preg_match('/^[0-9a-fA-F:.\/]+ 1;$/', $line)) {
             $count++;
         }
     }
