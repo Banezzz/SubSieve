@@ -1,14 +1,5 @@
 location ^~ ${SUBSCRIBE_PATH} {
 
-    if ($whitelist_ip = 1) { set $block_reason ""; }
-
-    if ($is_cloud_ip = 1)       { set $block_reason "cloud"; }
-    if ($bad_subscribe_ua = 1)  { set $block_reason "ua"; }
-    if ($is_custom_bad_ua = 1)  { set $block_reason "ua"; }
-    if ($is_ua_whitelisted = 1) { set $block_reason ""; }
-
-    if ($whitelist_ip = 1) { set $block_reason ""; }
-
     if ($block_reason = "cloud") { return 403 "Forbidden: Cloud IP"; }
     if ($block_reason = "ua")    { return 403 "Forbidden: Invalid Client"; }
 
@@ -25,7 +16,7 @@ location ^~ ${SUBSCRIBE_PATH} {
     # suffix onto the path token and breaks token lookup upstream. Strip
     # it from the token segment. Kept after the set line because
     # "rewrite ... break" stops every later rewrite-module directive.
-    rewrite "^(${SUBSCRIBE_PATH}/[0-9a-f]{32})&.*$" $1 break;
+    rewrite "^(${SUBSCRIBE_PATH}/[0-9A-Za-z_-]+)&.*$" $1 break;
 
     proxy_pass              $upstream_backend;
     proxy_set_header    Host              ${V2B_HOST};
