@@ -250,9 +250,9 @@ tr:hover td{background:rgba(99,102,241,.04)}
     <span class="nav-icon">⚙</span>系统设置
   </button>
   <div class="sidebar-bottom">
-    <a href="<?= ADMIN_SECRET_PATH !== '' ? '/' . ADMIN_SECRET_PATH . '/logout' : '/logout' ?>" style="text-decoration:none">
-      <button class="nav-item logout"><span class="nav-icon">↩</span>退出</button>
-    </a>
+    <form method="post" action="<?= ADMIN_SECRET_PATH !== '' ? '/' . ADMIN_SECRET_PATH . '/logout' : '/logout' ?>" style="margin:0">
+      <button type="submit" class="nav-item logout"><span class="nav-icon">↩</span>退出</button>
+    </form>
   </div>
 </nav>
 

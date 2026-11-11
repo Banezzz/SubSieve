@@ -7,6 +7,7 @@ $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'GET') {
     try {
         $s = read_settings();
+        unset($s['admin_pass'], $s['admin_pass_hash']);
         $certInfo = get_cert_info();
         if (empty($s['upstream_url']) || empty($s['subscribe_path'])) {
             $parsed = parse_protect_conf();
@@ -57,7 +58,9 @@ if ($method === 'POST') {
         if (strlen($newPass) < 6) {
             json_err('密码至少需要6位');
         }
-        $s['admin_pass'] = $newPass;
+        $s['admin_pass_hash'] = password_hash($newPass, PASSWORD_DEFAULT);
+        unset($s['admin_pass']);
+        session_regenerate_id(true);
     }
 
     // ── 网关端口 ───────────────────────────────────────────────

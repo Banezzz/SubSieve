@@ -47,8 +47,9 @@ if (str_starts_with($uri, '/api/')) {
     exit;
 }
 
-// 退出
-if ($uri === '/logout') {
+// 退出（仅接受 POST，防止跨站 <img>/<link> 触发 GET 登出）
+if ($uri === '/logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $_SESSION = [];
     session_destroy();
     $base = ADMIN_SECRET_PATH !== '' ? '/' . ADMIN_SECRET_PATH . '/' : '/';
     header('Location: ' . $base);
@@ -59,13 +60,32 @@ if ($uri === '/logout') {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($uri === '/' || $uri === '/index.php')) {
     $user = trim($_POST['username'] ?? '');
     $pass = $_POST['password'] ?? '';
-
     $base = ADMIN_SECRET_PATH !== '' ? '/' . ADMIN_SECRET_PATH . '/' : '/';
-    if ($user === ADMIN_USER && ADMIN_PASS !== '' && hash_equals(ADMIN_PASS, $pass)) {
+
+    $rateFile = '/tmp/subsieve_login_' . hash('sha256', (string)($_SERVER['REMOTE_ADDR'] ?? 'local'));
+    $attempts = [];
+    if (is_file($rateFile)) {
+        $rawAttempts = json_decode((string)@file_get_contents($rateFile), true);
+        if (is_array($rawAttempts)) {
+            $cutoff = time() - 300;
+            $attempts = array_values(array_filter($rawAttempts, fn($t) => is_int($t) && $t > $cutoff));
+        }
+    }
+    if (count($attempts) >= 8) {
+        $_SESSION['login_error'] = '登录失败次数过多，请 5 分钟后再试';
+        header('Location: ' . $base);
+        exit;
+    }
+
+    if ($user === ADMIN_USER && verify_admin_password($pass)) {
+        @unlink($rateFile);
+        session_regenerate_id(true);
         $_SESSION['auth'] = true;
         $_SESSION['ts']   = time();
         header('Location: ' . $base);
     } else {
+        $attempts[] = time();
+        @file_put_contents($rateFile, json_encode($attempts), LOCK_EX);
         $_SESSION['login_error'] = '用户名或密码错误';
         header('Location: ' . $base);
     }

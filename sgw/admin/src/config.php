@@ -30,6 +30,7 @@ if (file_exists(SETTINGS_JSON)) {
 
 define('ADMIN_USER',        $_sg['admin_user']      ?? (getenv('ADMIN_USER')        ?: 'admin'));
 define('ADMIN_PASS',        $_sg['admin_pass']      ?? (getenv('ADMIN_PASS')        ?: ''));
+define('ADMIN_PASS_HASH',   $_sg['admin_pass_hash'] ?? '');
 define('NGINX_RELOAD_SIGNAL',     '/etc/nginx/subscribe/.reload');
 define('WHITELIST_RELOAD_SIGNAL', '/etc/nginx/subscribe/.reload_whitelist');
 define('GATEWAY_PORT',      (int)(getenv('GATEWAY_PORT') ?: 443));
@@ -150,6 +151,36 @@ function safe_comment(string $s): string {
 function nginx_ua_pattern(string $ua): string {
     $p = preg_quote($ua, '~');
     return str_replace(['\\', '"'], ['\\\\', '\\"'], $p);
+}
+
+function verify_admin_password(string $input): bool {
+    if (ADMIN_PASS_HASH !== '') {
+        return password_verify($input, ADMIN_PASS_HASH);
+    }
+    return ADMIN_PASS !== '' && hash_equals((string)ADMIN_PASS, $input);
+}
+
+function is_valid_ip_or_cidr(string $value): bool {
+    $value = trim($value);
+    if ($value === '' || $value === '0.0.0.0/0' || $value === '::/0') {
+        return false;
+    }
+    $addr = $value;
+    $prefix = null;
+    if (str_contains($value, '/')) {
+        [$addr, $prefixStr] = explode('/', $value, 2);
+        if (!preg_match('/^\d{1,3}$/', $prefixStr)) {
+            return false;
+        }
+        $prefix = (int)$prefixStr;
+    }
+    if (filter_var($addr, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        return $prefix === null || ($prefix >= 0 && $prefix <= 32);
+    }
+    if (filter_var($addr, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+        return $prefix === null || ($prefix >= 0 && $prefix <= 128);
+    }
+    return false;
 }
 
 // ── V2B 数据库接口（预留，后续填充）─────────────────────────
