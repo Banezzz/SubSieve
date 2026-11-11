@@ -772,10 +772,10 @@ document.querySelectorAll('.sublink-card').forEach(function(card){
       try {
         var p = new URL(raw).pathname.replace(/\/+$/,'');
         var i = p.lastIndexOf('/');
-        return i >= 0 ? decodeURIComponent(p.slice(i+1)) : '';
+        return i >= 0 ? decodeURIComponent(p.slice(i+1).split('&')[0]) : '';
       } catch(e){ return ''; }
     }
-    return raw;
+    return raw.split('&')[0];
   }
   function curUrl(){
     var tok = extractToken(inp.value);

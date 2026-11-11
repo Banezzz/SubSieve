@@ -98,7 +98,7 @@ function extract_request_token(string $request): string {
     $prefix = subscribe_path_prefix();
     if ($prefix !== '' && str_starts_with($path, $prefix . '/')) {
         $rest = substr($path, strlen($prefix) + 1);
-        $tok = explode('/', $rest, 2)[0];
+        $tok = explode('&', explode('/', $rest, 2)[0], 2)[0];
         return rawurldecode($tok);
     }
     return '';
