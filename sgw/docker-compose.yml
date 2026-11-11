@@ -1,5 +1,3 @@
-version: '3.8'
-
 # ── Cloudflare Tunnel 部署 ─────────────────────────────────────
 # 网关与管理后台均只绑定 127.0.0.1，禁止外网 IP:端口 直连。
 # 客户端经 Cloudflare Tunnel（在 .env 配 GATEWAY_PUBLIC_URL 的订阅域名）
@@ -13,7 +11,7 @@ services:
     container_name: subscribe-gateway
     restart: unless-stopped
     ports:
-      - "127.0.0.1:47744:80"
+      - "127.0.0.1:${GATEWAY_PORT:-47744}:80"
     environment:
       - V2B_BACKEND=${V2B_BACKEND}
       - V2B_HOST=${V2B_HOST}

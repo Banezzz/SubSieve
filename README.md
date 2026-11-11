@@ -147,12 +147,12 @@ docker exec subscribe-gateway tail -n 10 /var/log/subscribe/access.log   # 第�
 
 | 选项卡 | 功能 |
 |--------|------|
-| 日志 | 今日/全部切换，按 IP / 状态码 / Token 过滤，Token 全文 + 复制，一键封禁 IP，CF/WARP IP 紫色标记，清理 7 日前旧日志 |
+| 日志 | 今日/全部切换，按 IP / 状态码 / Token 过滤，Token 全文 + 复制，一键封禁 IP（含 IPv6），CF/WARP IP 紫色标记，清理 90 日前旧日志 |
 | 分析 | Top10 IP、Top10 Token（复制）、可疑 UA（一键封禁） |
 | 封禁UA | 增删自定义封禁 UA 关键词，立即生效 |
-| 白名单 | 增删、导入白名单 IP，立即生效；白名单跳过所有拦截 |
-| 黑名单 | 增删黑名单 IP（deny 444），立即生效 |
-| Token黑名单 | 封禁指定 Token，命中 403，支持备注 |
+| 白名单 | 增删、导入白名单 IP/CIDR（IPv4/IPv6），立即生效；白名单跳过所有拦截 |
+| 黑名单 | 增删黑名单 IP/CIDR（IPv4/IPv6，deny 444），立即生效 |
+| Token黑名单 | 标记监控黑名单 Token（在统计排行榜中隐藏并追踪今日各 IP 拉取明细），支持备注 |
 | 设置 | 订阅链接卡片（token / 链接提取 + 二维码）、机场上游 / 订阅路径 / 网关端口、登录凭证、界面标题 |
 
 ---
@@ -161,14 +161,13 @@ docker exec subscribe-gateway tail -n 10 /var/log/subscribe/access.log   # 第�
 
 订阅请求按以下顺序过滤，全部通过后才反代到机场后端：
 
-1. **黑名单**：精确 IP 封禁，`deny` 返回 444
-2. **云厂商 IP**：识别阿里云 / 腾讯云 / 字节 / 华为云 / UCloud / Azure / DigitalOcean / Vultr / Google / AWS 等，返回 403
+1. **黑名单**：精确 IP/CIDR（IPv4/IPv6）封禁，`deny` 返回 444
+2. **云厂商 IP**：识别阿里云 / 腾讯云 / 字节 / 华为云 / UCloud / Azure / DigitalOcean / Vultr / Google / AWS（含 IPv4 + IPv6 段），返回 403
 3. **可疑 UA**：空 UA、curl、wget、python、Go、Java 等爬虫特征，返回 403
-4. **自定义封禁 UA**：后台添加的 UA 关键词，返回 403
-5. **Token 黑名单**：命中返回 403
-6. **速率限制**：每分钟 20 次，burst 5，超出 429
-7. **CF/WARP 限流**：`CF-Connecting-IP` 落在 Cloudflare 自身网段（WARP 出口 IP）时，额外施加 10r/m 独立限流（burst 3），**不封禁**；日志 / 分析页标记紫色 `CF/WARP` 标签。IP 段从 `cloudflare.com/ips-v4`（+`ips-v6`）动态拉取，随云厂商 IP 库每周更新。
-8. **白名单**：白名单 IP 跳过上述所有拦截
+4. **自定义封禁 UA**：后台添加的 UA 关键词，返回 403（UA 白名单仅豁免第 3/4 项 UA 拦截，不豁免云厂商 IP）
+5. **速率限制**：每分钟 20 次，burst 5，超出 429
+6. **CF/WARP 限流**：`CF-Connecting-IP` 落在 Cloudflare 自身网段（WARP 出口 IP）时，额外施加 10r/m 独立限流（burst 3），**不封禁**；日志 / 分析页标记紫色 `CF/WARP` 标签。IP 段从 `cloudflare.com/ips-v4`（+`ips-v6`）动态拉取，随云厂商 IP 库每周更新。
+7. **白名单**：白名单 IP 跳过上述所有拦截
 云厂商 IP 库每周自动更新。
 
 > 反代到上游前会清空客户端的 `CF-Connecting-IP` 头：当机场后端自身也套 Cloudflare 时，透传该头会触发上游 `error 1000` 导致订阅失败。网关本地仍用它做 real_ip，仅不转发给上游。
