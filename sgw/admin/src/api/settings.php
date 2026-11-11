@@ -108,9 +108,10 @@ if ($method === 'POST') {
         $safeBackend = safe_conf_value($s['upstream_url']);
         $safeHost    = safe_conf_value($s['upstream_host'] ?? (parse_url($s['upstream_url'], PHP_URL_HOST) ?: $s['upstream_url']));
         $protectUpdated = write_protect_conf($safePath, $safeBackend, $safeHost);
-        if ($protectUpdated) {
-            $nginxReloaded = nginx_reload();
+        if (!$protectUpdated) {
+            json_err('写入 protect.conf 失败，请检查文件权限', 500);
         }
+        $nginxReloaded = nginx_reload();
     }
 
     // 更新 DEPLOY_INFO.txt
@@ -155,37 +156,37 @@ function write_protect_conf(string $subscribePath, string $backend, string $host
     $conf = <<<NGINX
 location ^~ $subscribePath {
 
-    if (\$whitelist_ip = 1) { set \$block_reason ""; }
-
-    if (\$is_cloud_ip = 1)       { set \$block_reason "cloud"; }
-    if (\$bad_subscribe_ua = 1)  { set \$block_reason "ua"; }
-    if (\$is_custom_bad_ua = 1)  { set \$block_reason "ua"; }
-    if (\$is_ua_whitelisted = 1) { set \$block_reason ""; }
-
-    if (\$whitelist_ip = 1) { set \$block_reason ""; }
-
     if (\$block_reason = "cloud") { return 403 "Forbidden: Cloud IP"; }
     if (\$block_reason = "ua")    { return 403 "Forbidden: Invalid Client"; }
 
     limit_req zone=subscribe_limit burst=5 nodelay;
     limit_req_status 429;
+    limit_req zone=cf_warp_limit burst=3 nodelay;
 
-    proxy_pass          $backend;
+    set \$upstream_backend   $backend;
+    rewrite "^($subscribePath/[0-9A-Za-z_-]+)&.*\$" \$1 break;
+
+    proxy_pass              \$upstream_backend;
     proxy_set_header    Host              $host;
     proxy_set_header    X-Real-IP         \$remote_addr;
     proxy_set_header    X-Forwarded-For   \$proxy_add_x_forwarded_for;
+    proxy_set_header    CF-Connecting-IP  "";
     proxy_set_header    REMOTE-HOST       \$remote_addr;
     proxy_ssl_server_name on;
+    proxy_ssl_name        $host;
     proxy_set_header    Upgrade           \$http_upgrade;
     proxy_set_header    Connection        \$connection_upgrade;
     proxy_http_version  1.1;
-    resolver            1.1.1.1           ipv6=off;
+    proxy_connect_timeout 10s;
+    proxy_send_timeout    15s;
+    proxy_read_timeout    60s;
 
     add_header Cache-Control no-store;
     add_header X-Subscribe-Filter "active";
+    add_header X-CF-WARP \$is_cf_ip always;
 }
 NGINX;
-    return file_put_contents(PROTECT_CONF, $conf, LOCK_EX) !== false;
+    return file_put_contents(PROTECT_CONF, $conf . "\n", LOCK_EX) !== false;
 }
 
 /**

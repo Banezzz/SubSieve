@@ -120,6 +120,7 @@ log "生成 protect.conf ..."
 envsubst '${V2B_BACKEND} ${V2B_HOST} ${SUBSCRIBE_PATH}' \
     < /etc/nginx/templates-src/subscribe_protect.conf.template \
     > /etc/nginx/subscribe/protect.conf
+chmod 666 /etc/nginx/subscribe/protect.conf
 
 write_real_ip_conf
 
