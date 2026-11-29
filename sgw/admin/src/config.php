@@ -129,8 +129,8 @@ function whitelist_reload(): bool {
  */
 function safe_conf_value(string $s): string {
     $s = trim($s);
-    if (preg_match('/[\r\n{};]/', $s)) {
-        json_err('包含非法字符（不允许换行或 { } ; 等字符）');
+    if ($s === '' || preg_match('/[\x00-\x20\x7f;{}\r\n$"\'#\\\\]/', $s)) {
+        json_err('包含非法字符（不允许空白、换行或 ; { } $ " \' # \\ 等字符）');
     }
     return $s;
 }
