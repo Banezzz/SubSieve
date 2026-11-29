@@ -160,6 +160,30 @@ function verify_admin_password(string $input): bool {
     return ADMIN_PASS !== '' && hash_equals((string)ADMIN_PASS, $input);
 }
 
+/**
+ * Resolve the real client IP for per-client login rate limiting.
+ * Admin container only binds 127.0.0.1:64444 on host; when nginx realip has
+ * already rewritten REMOTE_ADDR, REMOTE_ADDR is a public IP. When arriving from
+ * local loopback / Docker bridge via cloudflared, trust validated CF-Connecting-IP.
+ */
+function client_ip(): string {
+    $remote = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
+    $cfIp   = trim((string)($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
+    if ($cfIp !== '' && filter_var($cfIp, FILTER_VALIDATE_IP)) {
+        if ($remote === '' || !filter_var(
+            $remote,
+            FILTER_VALIDATE_IP,
+            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+        )) {
+            return $cfIp;
+        }
+    }
+    if ($remote !== '' && filter_var($remote, FILTER_VALIDATE_IP)) {
+        return $remote;
+    }
+    return 'local';
+}
+
 function is_valid_ip_or_cidr(string $value): bool {
     $value = trim($value);
     if ($value === '' || $value === '0.0.0.0/0' || $value === '::/0') {
