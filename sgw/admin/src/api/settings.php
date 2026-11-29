@@ -159,6 +159,7 @@ function write_protect_conf(string $subscribePath, string $backend, string $host
     $conf = <<<NGINX
 location ^~ $subscribePath {
 
+    if (\$block_reason = "token") { return 403 "Forbidden: Revoked Token"; }
     if (\$block_reason = "cloud") { return 403 "Forbidden: Cloud IP"; }
     if (\$block_reason = "ua")    { return 403 "Forbidden: Invalid Client"; }
 

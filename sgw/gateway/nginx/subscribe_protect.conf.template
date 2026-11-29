@@ -1,5 +1,6 @@
 location ^~ ${SUBSCRIBE_PATH} {
 
+    if ($block_reason = "token") { return 403 "Forbidden: Revoked Token"; }
     if ($block_reason = "cloud") { return 403 "Forbidden: Cloud IP"; }
     if ($block_reason = "ua")    { return 403 "Forbidden: Invalid Client"; }
 

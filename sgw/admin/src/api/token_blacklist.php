@@ -23,7 +23,7 @@ if ($method === 'GET') {
                 if (!str_contains($line, "[$today:")) continue;
                 if (!preg_match('/^(\S+) \[[^\]]+\] "([^"]*)" (\d+)/', $line, $m)) continue;
                 [, $ip, $request, $status] = $m;
-                if ((int)$status !== 200) continue;
+                if (!in_array((int)$status, [200, 403], true)) continue;
                 $tok = extract_request_token($request);
                 if ($tok === '') continue;
                 if (!isset($blacklistedSet[$tok])) continue;
@@ -54,32 +54,36 @@ if ($method === 'GET') {
 if ($method === 'POST') {
     $body    = json_decode(file_get_contents('php://input'), true) ?? [];
     $token   = trim($body['token'] ?? '');
-    $comment = trim($body['comment'] ?? '');
+    $comment = safe_comment((string)($body['comment'] ?? ''));
 
     if (!$token) json_err('请输入 Token');
+    if (!is_valid_subscribe_token($token)) {
+        json_err('Token 格式不合法（仅允许字母、数字及 . _ : -，长度 1-128）');
+    }
 
     $entries = read_token_blacklist();
     foreach ($entries as $e) {
-        if ($e['token'] === $token) json_err('该 Token 已在黑名单中');
+        if (($e['token'] ?? '') === $token) json_err('该 Token 已在黑名单中');
     }
 
     $entries[] = ['token' => $token, 'comment' => $comment, 'added_at' => date('Y-m-d H:i')];
     if (!write_token_blacklist($entries)) json_err('写入失败，请检查文件权限');
-    json_out(['ok' => true]);
+    nginx_reload();
+    json_out(['ok' => true, 'nginx_reloaded' => true]);
 }
 
 // PATCH — 更新备注
 if ($method === 'PATCH') {
     $body    = json_decode(file_get_contents('php://input'), true) ?? [];
     $token   = trim($body['token'] ?? '');
-    $comment = trim($body['comment'] ?? '');
+    $comment = safe_comment((string)($body['comment'] ?? ''));
 
     if (!$token) json_err('缺少 token 参数');
 
     $entries = read_token_blacklist();
     $found   = false;
     foreach ($entries as &$e) {
-        if ($e['token'] === $token) { $e['comment'] = $comment; $found = true; break; }
+        if (($e['token'] ?? '') === $token) { $e['comment'] = $comment; $found = true; break; }
     }
     unset($e);
 
@@ -95,9 +99,10 @@ if ($method === 'DELETE') {
 
     if (!$token) json_err('缺少 token 参数');
 
-    $entries = array_values(array_filter(read_token_blacklist(), fn($e) => $e['token'] !== $token));
+    $entries = array_values(array_filter(read_token_blacklist(), fn($e) => ($e['token'] ?? '') !== $token));
     if (!write_token_blacklist($entries)) json_err('写入失败，请检查文件权限');
-    json_out(['ok' => true]);
+    nginx_reload();
+    json_out(['ok' => true, 'nginx_reloaded' => true]);
 }
 
 json_err('不支持的请求方式', 405);
@@ -106,10 +111,15 @@ json_err('不支持的请求方式', 405);
 
 function read_token_blacklist(): array {
     if (!file_exists(TOKEN_BLACKLIST_JSON)) return [];
-    $data = json_decode(file_get_contents(TOKEN_BLACKLIST_JSON), true);
+    $data = json_decode((string)file_get_contents(TOKEN_BLACKLIST_JSON), true);
     return is_array($data) ? $data : [];
 }
 
 function write_token_blacklist(array $entries): bool {
-    return file_put_contents(TOKEN_BLACKLIST_JSON, json_encode($entries, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX) !== false;
+    $json = json_encode($entries, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+    if ($json === false) return false;
+    if (!sync_token_blacklist_conf($entries)) {
+        return false;
+    }
+    return write_atomic_file(TOKEN_BLACKLIST_JSON, $json, 0666);
 }
