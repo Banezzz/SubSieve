@@ -77,20 +77,31 @@ if ($method === 'POST') {
     // ── 上游（机场）配置 ────────────────────────────────────────
     $upstreamChanged = false;
     if (isset($body['upstream_url']) && $body['upstream_url'] !== '') {
-        // 上游地址会直接拼入 proxy_pass，拒绝换行 / { } ; 等可篡改反代的字符
-        $url = safe_conf_value($body['upstream_url']);
+        // 上游地址会直接拼入 set $upstream_backend，拒绝空白/换行/;{}$"'# 等注入字符
+        $url = safe_conf_value((string)$body['upstream_url']);
         // 自动加 https:// 前缀
-        if (!preg_match('#^https?://#', $url)) $url = 'https://' . $url;
+        if (!preg_match('#^https?://#i', $url)) $url = 'https://' . $url;
+        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+            json_err('上游地址格式不合法');
+        }
         $s['upstream_url'] = $url;
         // 自动提取 host（用于 proxy_set_header Host）
-        $host = parse_url($url, PHP_URL_HOST);
-        $s['upstream_host'] = safe_conf_value($host ?: $url);
+        $host = (string)(parse_url($url, PHP_URL_HOST) ?: '');
+        $port = parse_url($url, PHP_URL_PORT);
+        $hostHeader = $port ? ($host . ':' . $port) : $host;
+        if ($host === '' || !preg_match('/^[A-Za-z0-9._:\[\]-]+$/', $hostHeader)) {
+            json_err('上游主机名格式不合法');
+        }
+        $s['upstream_host'] = safe_conf_value($hostHeader);
         $upstreamChanged = true;
     }
     if (isset($body['subscribe_path']) && $body['subscribe_path'] !== '') {
-        // 订阅路径会直接拼入 location ^~ ，同样拒绝结构字符
-        $path = safe_conf_value($body['subscribe_path']);
+        // 订阅路径会直接拼入 location ^~ 与 rewrite，严格限制字符集
+        $path = safe_conf_value((string)$body['subscribe_path']);
         if (!str_starts_with($path, '/')) $path = '/' . $path;
+        if (!preg_match('#^/[A-Za-z0-9/._-]+$#', $path) || str_contains($path, '..')) {
+            json_err('订阅路径格式不合法（仅允许字母、数字及 / . _ -）');
+        }
         $s['subscribe_path'] = $path;
         $upstreamChanged = true;
     }
@@ -156,9 +167,15 @@ function write_settings(array $s): bool {
  * 重新生成 protect.conf（覆盖上游配置）
  */
 function write_protect_conf(string $subscribePath, string $backend, string $host): bool {
+    if (!preg_match('#^/[A-Za-z0-9/._-]+$#', $subscribePath) || str_contains($subscribePath, '..')) {
+        return false;
+    }
+    $regexPath = preg_quote($subscribePath, '"');
+    $sslName = (string)(parse_url($backend, PHP_URL_HOST) ?: preg_replace('/:\d+$/', '', $host));
     $conf = <<<NGINX
 location ^~ $subscribePath {
 
+    if (\$block_reason = "token") { return 403 "Forbidden: Revoked Token"; }
     if (\$block_reason = "cloud") { return 403 "Forbidden: Cloud IP"; }
     if (\$block_reason = "ua")    { return 403 "Forbidden: Invalid Client"; }
 
@@ -167,16 +184,16 @@ location ^~ $subscribePath {
     limit_req zone=cf_warp_limit burst=3 nodelay;
 
     set \$upstream_backend   $backend;
-    rewrite "^($subscribePath/[0-9A-Za-z_-]+)&.*\$" \$1 break;
+    rewrite "^($regexPath/[0-9A-Za-z_-]+)&.*\$" \$1 break;
 
     proxy_pass              \$upstream_backend;
     proxy_set_header    Host              $host;
-    proxy_set_header    X-Real-IP         \$remote_addr;
-    proxy_set_header    X-Forwarded-For   \$proxy_add_x_forwarded_for;
+    proxy_set_header    X-Real-IP         \$real_client_ip;
+    proxy_set_header    X-Forwarded-For   \$real_client_ip;
     proxy_set_header    CF-Connecting-IP  "";
-    proxy_set_header    REMOTE-HOST       \$remote_addr;
+    proxy_set_header    REMOTE-HOST       \$real_client_ip;
     proxy_ssl_server_name on;
-    proxy_ssl_name        $host;
+    proxy_ssl_name        $sslName;
     proxy_set_header    Upgrade           \$http_upgrade;
     proxy_set_header    Connection        \$connection_upgrade;
     proxy_http_version  1.1;
@@ -189,7 +206,7 @@ location ^~ $subscribePath {
     add_header X-CF-WARP \$is_cf_ip always;
 }
 NGINX;
-    return file_put_contents(PROTECT_CONF, $conf . "\n", LOCK_EX) !== false;
+    return write_atomic_file(PROTECT_CONF, $conf . "\n", 0666);
 }
 
 /**

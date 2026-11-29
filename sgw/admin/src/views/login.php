@@ -27,6 +27,7 @@ input:focus{border-color:#6366f1}
     <?php unset($_SESSION['login_error']); ?>
   <?php endif; ?>
   <form method="POST" action="<?= ADMIN_SECRET_PATH !== '' ? '/' . ADMIN_SECRET_PATH . '/' : '/' ?>">
+    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string)($_SESSION['login_csrf'] ?? '')) ?>">
     <label>用户名</label>
     <input type="text" name="username" autocomplete="username" required autofocus>
     <label>密码</label>

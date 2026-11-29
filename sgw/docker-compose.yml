@@ -10,6 +10,12 @@ services:
     build: ./gateway
     container_name: subscribe-gateway
     restart: unless-stopped
+    mem_limit: 256m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-47744}:80"
     environment:
@@ -29,6 +35,12 @@ services:
     build: ./admin
     container_name: subscribe-admin
     restart: unless-stopped
+    mem_limit: 256m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "127.0.0.1:64444:64444"
     environment:
